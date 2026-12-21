@@ -18,8 +18,23 @@ python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 pip install -r requirements.txt
 $env:BOT_TOKEN = "НОВЫЙ_ТОКЕН_ИЗ_BOTFATHER"
+$env:ADMIN_IDS = "123456789,987654321"
 python bot.py
 ```
+
+## Как добавить администратора
+
+1. Каждый человек открывает бота и отправляет команду `/id`.
+2. Бот показывает его числовой Telegram ID.
+3. Владелец добавляет ID в переменную `ADMIN_IDS` через запятую:
+
+```powershell
+fly secrets set ADMIN_IDS="123456789,987654321"
+```
+
+4. После изменения секрета Fly.io перезапустит приложение. Указанные пользователи увидят кнопку `⚙️ Админ-панель` и смогут выполнить `/admin`.
+
+Доступ к GitHub и Fly.io для этого не нужен. Эти права следует выдавать отдельно только тем, кто должен менять код или деплой.
 
 ## Формат данных
 
@@ -40,6 +55,7 @@ week,attendance
 ```powershell
 fly launch --no-deploy
 fly secrets set BOT_TOKEN="НОВЫЙ_ТОКЕН_ИЗ_BOTFATHER"
+fly secrets set ADMIN_IDS="123456789,987654321"
 fly deploy
 ```
 
