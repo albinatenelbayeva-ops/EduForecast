@@ -21,6 +21,11 @@ log = logging.getLogger("eduforecast")
 TOKEN = os.getenv("BOT_TOKEN", "")
 DATA_FILE = Path(os.getenv("ATTENDANCE_FILE", "data/attendance.csv"))
 FORECAST_FILE = Path(os.getenv("FORECAST_FILE", "forecasts/forecast.csv"))
+ADMIN_IDS = {
+    int(value)
+    for value in os.getenv("ADMIN_IDS", "").replace(";", ",").replace(" ", ",").split(",")
+    if value.strip().lstrip("-").isdigit()
+}
 
 MENU = [
     ["📊 Статистика", "📈 График"],
@@ -28,6 +33,18 @@ MENU = [
     ["ℹ️ О модели ARIMA", "🏠 Главное меню"],
 ]
 MENU_KB = ReplyKeyboardMarkup(MENU, resize_keyboard=True)
+ADMIN_BUTTON = "⚙️ Админ-панель"
+
+
+def menu_keyboard(user_id: int | None = None) -> ReplyKeyboardMarkup:
+    rows = [*MENU]
+    if user_id in ADMIN_IDS:
+        rows.append([ADMIN_BUTTON])
+    return ReplyKeyboardMarkup(rows, resize_keyboard=True)
+
+
+def is_admin(user_id: int | None) -> bool:
+    return user_id in ADMIN_IDS
 
 
 @dataclass(frozen=True)
@@ -166,13 +183,34 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         "👋 Добро пожаловать в EduForecast!\n\n"
         "Я показываю статистику посещаемости и прогноз на следующие недели.\n"
         "Выберите нужный раздел:",
-        reply_markup=MENU_KB,
+        reply_markup=menu_keyboard(update.effective_user.id),
+    )
+
+
+async def show_id(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    await update.effective_chat.send_message(
+        f"Ваш Telegram ID: {update.effective_user.id}\n\n"
+        "Передайте это число владельцу бота, чтобы вас добавили в ADMIN_IDS."
+    )
+
+
+async def show_admin(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    if not is_admin(update.effective_user.id):
+        await update.effective_chat.send_message("⛔ У вас нет доступа к админ-панели.")
+        return
+    await update.effective_chat.send_message(
+        "⚙️ Админ-панель\n\n"
+        f"Ваш ID: {update.effective_user.id}\n"
+        f"Администраторов в списке: {len(ADMIN_IDS)}\n\n"
+        "Сейчас доступны просмотр служебной информации и проверка данных. "
+        "Редактирование CSV добавим следующим этапом.",
+        reply_markup=menu_keyboard(update.effective_user.id),
     )
 
 
 async def show_statistics(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     points, demo = read_attendance()
-    await update.effective_chat.send_message(statistics_text(points, demo), reply_markup=MENU_KB)
+    await update.effective_chat.send_message(statistics_text(points, demo), reply_markup=menu_keyboard(update.effective_user.id))
 
 
 async def show_chart(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -180,10 +218,10 @@ async def show_chart(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
     predictions, _ = forecast(points)
     try:
         await update.effective_chat.send_photo(
-            photo=make_chart(points, predictions), caption="📈 Посещаемость: факт и прогноз", reply_markup=MENU_KB
+            photo=make_chart(points, predictions), caption="📈 Посещаемость: факт и прогноз", reply_markup=menu_keyboard(update.effective_user.id)
         )
     except ImportError:
-        await update.effective_chat.send_message("График временно недоступен: не установлен matplotlib.", reply_markup=MENU_KB)
+        await update.effective_chat.send_message("График временно недоступен: не установлен matplotlib.", reply_markup=menu_keyboard(update.effective_user.id))
 
 
 async def show_forecast(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -193,12 +231,12 @@ async def show_forecast(update: Update, context: ContextTypes.DEFAULT_TYPE) -> N
     if demo:
         title += "\n\nПока используется демонстрационный прогноз. Загрузите результат ARIMA в forecasts/forecast.csv."
     body = "\n".join(f"• {week}: {fmt(value)}" for week, value in values) or "Прогноз пока не загружен."
-    await update.effective_chat.send_message(f"{title}\n\n{body}", reply_markup=MENU_KB)
+    await update.effective_chat.send_message(f"{title}\n\n{body}", reply_markup=menu_keyboard(update.effective_user.id))
 
 
 async def show_risks(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     points, _ = read_attendance()
-    await update.effective_chat.send_message(risks_text(points), reply_markup=MENU_KB)
+    await update.effective_chat.send_message(risks_text(points), reply_markup=menu_keyboard(update.effective_user.id))
 
 
 async def show_about(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -207,7 +245,7 @@ async def show_about(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
         "ARIMA анализирует последовательность значений по времени. В этом проекте модель можно рассчитать в RStudio, "
         "сохранить прогноз в CSV, а бот покажет его пользователю.\n\n"
         "Кнопки бота управляют просмотром результатов и не требуют мини-приложения.",
-        reply_markup=MENU_KB,
+        reply_markup=menu_keyboard(update.effective_user.id),
     )
 
 
@@ -220,11 +258,14 @@ async def on_text(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         "ℹ️ О модели ARIMA": show_about,
         "🏠 Главное меню": start,
     }
+    if update.message.text == ADMIN_BUTTON:
+        await show_admin(update, context)
+        return
     handler = handlers.get(update.message.text)
     if handler:
         await handler(update, context)
     else:
-        await update.effective_chat.send_message("Выберите раздел кнопкой ниже.", reply_markup=MENU_KB)
+        await update.effective_chat.send_message("Выберите раздел кнопкой ниже.", reply_markup=menu_keyboard(update.effective_user.id))
 
 
 async def on_error(update: object, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -236,6 +277,8 @@ def main() -> None:
         raise SystemExit("Не задана переменная BOT_TOKEN")
     application = Application.builder().token(TOKEN).build()
     application.add_handler(CommandHandler("start", start))
+    application.add_handler(CommandHandler("id", show_id))
+    application.add_handler(CommandHandler("admin", show_admin))
     application.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, on_text))
     application.add_error_handler(on_error)
     application.run_polling(drop_pending_updates=True, allowed_updates=Update.ALL_TYPES)
