@@ -129,10 +129,10 @@ def statistics_text(points: list[AttendancePoint], demo: bool) -> str:
     return (
         "📊 Статистика посещаемости\n\n"
         f"Источник: {source}\n"
-        f"Наблюдений: {len(points)} недель\n"
+        f"Наблюдений: {len(points)} занятий\n"
         f"Средняя посещаемость: {fmt(average)}\n"
-        f"Последняя неделя: {fmt(values[-1])}\n"
-        f"Изменение за период: {trend:+.1f}%"
+        f"Последнее занятие: {fmt(values[-1])}\n"
+        f"Изменение за период: {trend:+.1f} п.п."
     )
 
 
@@ -145,23 +145,22 @@ def risks_text(points: list[AttendancePoint]) -> str:
         advice = "Нужно проверить причины пропусков и связаться с группой."
     elif last < 75 or change < 0:
         level = "🟡 Средний"
-        advice = "Посещаемость снижается — стоит наблюдать следующую неделю."
+        advice = "Посещаемость снижается. Стоит наблюдать следующее занятие."
     else:
         level = "🟢 Низкий"
         advice = "Критичного снижения не видно."
-    return f"⚠️ Риски\n\nУровень: {level}\nПоследнее значение: {fmt(last)}\nИзменение за неделю: {change:+.1f}%\n\n{advice}"
+    return f"⚠️ Риски\n\nУровень: {level}\nПоследнее значение: {fmt(last)}\nИзменение за занятие: {change:+.1f} п.п.\n\n{advice}"
 
 
 def make_chart(points: list[AttendancePoint], predictions: list[tuple[str, float]]) -> bytes:
     import matplotlib.pyplot as plt
 
     figure, axis = plt.subplots(figsize=(8, 4.5), dpi=150)
-    labels = [p.week for p in points]
     values = [p.value for p in points]
-    axis.plot(labels, values, marker="o", linewidth=2, label="Факт")
+    axis.plot(range(1, len(values) + 1), values, marker="o", linewidth=2, label="Факт")
     if predictions:
         axis.plot(
-            [labels[-1], *[name for name, _ in predictions]],
+            range(len(values), len(values) + len(predictions) + 1),
             [values[-1], *[value for _, value in predictions]],
             marker="o",
             linestyle="--",
@@ -169,6 +168,7 @@ def make_chart(points: list[AttendancePoint], predictions: list[tuple[str, float
         )
     axis.set_ylim(0, 100)
     axis.set_ylabel("Посещаемость, %")
+    axis.set_xlabel("Номер занятия")
     axis.grid(alpha=0.25)
     axis.legend()
     figure.tight_layout()
@@ -181,7 +181,7 @@ def make_chart(points: list[AttendancePoint], predictions: list[tuple[str, float
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     await update.effective_chat.send_message(
         "👋 Добро пожаловать в EduForecast!\n\n"
-        "Я показываю статистику посещаемости и прогноз на следующие недели.\n"
+        "Я показываю статистику посещаемости и прогноз на следующие занятия.\n"
         "Выберите нужный раздел:",
         reply_markup=menu_keyboard(update.effective_user.id),
     )
@@ -231,6 +231,22 @@ async def show_forecast(update: Update, context: ContextTypes.DEFAULT_TYPE) -> N
     if demo:
         title += "\n\nПока используется демонстрационный прогноз. Загрузите результат ARIMA в forecasts/forecast.csv."
     body = "\n".join(f"• {week}: {fmt(value)}" for week, value in values) or "Прогноз пока не загружен."
+    if not demo:
+        try:
+            with FORECAST_FILE.open(encoding="utf-8-sig", newline="") as source:
+                rows = list(csv.DictReader(source))
+            if rows and rows[0].get("model"):
+                title += f"\n{rows[0]['model']}"
+            intervals = []
+            for row in rows:
+                if all(row.get(key) for key in ("week", "lower95", "upper95")):
+                    intervals.append(
+                        f"• {row['week']}: {fmt(float(row['lower95']))} – {fmt(float(row['upper95']))}"
+                    )
+            if intervals:
+                body += "\n\n95% прогнозный интервал\n" + "\n".join(intervals)
+        except (OSError, ValueError, csv.Error):
+            log.exception("Не удалось прочитать интервалы прогноза")
     await update.effective_chat.send_message(f"{title}\n\n{body}", reply_markup=menu_keyboard(update.effective_user.id))
 
 
